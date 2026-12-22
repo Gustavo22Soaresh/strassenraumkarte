@@ -2098,6 +2098,12 @@ function process_highway_area(object, geom, table, keys)
     -- highway_area_centerline.sql (portal shared-edge); they are not rendered as roads.
     -- building_passage stays in highway_area and remains visible.
     local role, subclass = highway_area_role_subclass(object.tags.junction, object.tags.crossing)
+    -- area:highway=junction (whole intersection mapped as one area): carriageway
+    -- without a road class of its own, handled like a road area with junction=yes
+    if highway_class == 'junction' then
+        highway_class = 'unclassified'
+        role = 'junction'
+    end
     local typ = highway_group_type_from_value(highway_class)
     local class = highway_line_class(highway_class, object.tags)
     for _, key in ipairs(keys) do
@@ -2144,6 +2150,11 @@ function process_highway_area(object, geom, table, keys)
     end
     entry['geom'] = geom
     table:insert(entry)
+    -- traffic islands are only punched out of the road later on; keep planted
+    -- ones as landuse, so that they are drawn green
+    if typ == 'traffic_island' and object.tags.surface == 'grass' then
+        tables.landuse:insert({ class = 'grass', layer = tometricnumber(object.tags.layer), geom = geom })
+    end
 end
 
 -- amenity=parking / motorcycle_parking / parking_space → highway_area
@@ -2393,6 +2404,16 @@ end
 --------------------------------------------------------------------------------------
 
 -- lines/polygons
+-- Brazil: painted pedestrian crossings are zebra crossings unless another marking is tagged
+-- (the original draws two dashed lines). Signalised crossings keep the original default.
+-- Crossing nodes: see road_marking_crossing_kind.sql.
+local function default_zebra_markings(tags)
+    local markings = tags["crossing:markings"]
+    if markings == 'yes' or (not markings and is_in(tags.crossing, {'uncontrolled', 'marked', 'zebra'})) then
+        tags["crossing:markings"] = 'zebra'
+    end
+end
+
 function osm2pgsql.process_way(object)
 
     -- exclude underground and indoor features from rendered tables.
@@ -2407,6 +2428,21 @@ function osm2pgsql.process_way(object)
             process_tunnel_way(object)
         end
         return
+    end
+
+    if object.tags.footway == 'crossing' or object.tags.path == 'crossing' then
+        default_zebra_markings(object.tags)
+    end
+
+    -- roundabouts imply oneway=yes; on marked roads their lane lines run around the ring
+    -- instead of being clipped by the junction (see road_marking_lanes_prepare.sql)
+    if is_in(object.tags.junction, {'roundabout', 'circular'}) then
+        object.tags.oneway = object.tags.oneway or 'yes'
+        if object.tags.lane_markings ~= 'no'
+            and (object.tags.lane_markings == 'yes' or is_in(object.tags.highway, {'motorway', 'trunk', 'primary', 'secondary', 'tertiary'}))
+        then
+            object.tags["lane_markings:junction"] = object.tags["lane_markings:junction"] or 'roundabout'
+        end
     end
 
     -- housenumber (as centroids)

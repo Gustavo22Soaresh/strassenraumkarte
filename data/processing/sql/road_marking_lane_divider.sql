@@ -390,6 +390,23 @@ SELECT
     *
 FROM buffer_edge_lines;
 
+-- Colour of the divider between opposite directions: left edge of the first
+-- forward lane or right edge of the last backward lane.
+UPDATE _markings_raw m
+SET colour = :'road_marking_opposite_colour'::text
+WHERE m.marking_kind = 'line'
+  AND m.colour = :'road_marking_default_colour'::text
+  AND (
+      (m.direction = 'forward' AND m.side = 'left' AND EXISTS (
+          SELECT 1 FROM lanes l
+          WHERE l.osm_id = m.osm_id AND l.lane_index = m.lane_index - 1
+            AND l.direction = 'backward'))
+      OR (m.direction = 'backward' AND m.side = 'right' AND EXISTS (
+          SELECT 1 FROM lanes l
+          WHERE l.osm_id = m.osm_id AND l.lane_index = m.lane_index + 1
+            AND l.direction = 'forward'))
+  );
+
 CREATE INDEX _markings_raw_idx ON _markings_raw (road_marking, osm_id, lane_index);
 ANALYZE _markings_raw;
 
@@ -1505,6 +1522,86 @@ FROM _markings_merged_trimmed m
 WHERE m.geom IS NOT NULL
   AND NOT ST_IsEmpty(m.geom)
 ;
+
+----------------------------------------------------------------------
+-- 5) Centre line between two opposite one-way roads on one mapped area
+--
+-- A road drawn as two parallel one-way lines has no lane pair with opposite
+-- directions. If both lie on the same explicitly mapped area:highway, there is
+-- no median between them: draw a solid line halfway between the inner lanes.
+----------------------------------------------------------------------
+
+INSERT INTO road_marking_way (
+    source, road_marking, osm_type, osm_id, stroke, width, colour, type, layer, geom
+)
+WITH inner_lanes AS (
+    SELECT
+        lc.osm_id,
+        lc.layer,
+        ha.osm_id AS area_id,
+        ha.geom AS area_geom,
+        lc.geom,
+        ST_Azimuth(ST_StartPoint(lc.geom), ST_EndPoint(lc.geom)) AS az,
+        row_number() OVER (ORDER BY lc.osm_id, ha.osm_id, ST_AsEWKB(lc.geom)) AS frag_id
+    FROM lanes_clipped lc
+    INNER JOIN highway_area ha
+        ON ha.source = 'osm_feature'
+       AND ha.type IN ('road', 'motorway')
+       AND ha.role IS NULL
+       AND ha.layer IS NOT DISTINCT FROM lc.layer
+       AND ST_Intersects(ha.geom, lc.geom)
+    WHERE lc.lane_index = 1
+      AND lc.type = 'vehicle'
+      AND EXISTS (
+          SELECT 1 FROM highway h
+          WHERE h.osm_id = lc.osm_id AND h.oneway = 'yes' AND h.type IN ('road', 'motorway')
+      )
+),
+points AS (
+    SELECT
+        a.frag_id, a.osm_id, a.layer, a.area_geom, d.path[1] AS n,
+        ST_LineInterpolatePoint(ST_MakeLine(d.geom, o.pt), 0.5) AS mid
+    FROM inner_lanes a
+    CROSS JOIN LATERAL ST_DumpPoints(ST_Segmentize(a.geom, metres(4.0))) AS d
+    CROSS JOIN LATERAL (
+        SELECT ST_ClosestPoint(b.geom, d.geom) AS pt
+        FROM inner_lanes b
+        WHERE b.area_id = a.area_id
+          AND b.osm_id <> a.osm_id
+          AND cos(b.az - a.az) < -0.9
+          AND ST_DWithin(b.geom, d.geom, metres(:'opposite_oneway_max_distance'::numeric))
+        ORDER BY b.geom <-> d.geom
+        LIMIT 1
+    ) o
+    -- each pair only once
+    WHERE a.az < pi()
+      AND NOT ST_Equals(d.geom, o.pt)
+),
+centre AS (
+    SELECT
+        frag_id, osm_id, layer,
+        ST_Simplify(ST_MakeLine(mid ORDER BY n), metres(0.05)) AS geom,
+        ST_Union(DISTINCT area_geom) AS area_geom
+    FROM points
+    GROUP BY frag_id, osm_id, layer
+    HAVING count(*) > 1
+)
+SELECT
+    'opposite_oneway'::text,
+    'lane_divider'::text,
+    'W'::text,
+    c.osm_id,
+    'solid'::text,
+    :'narrow_stroke_width'::real,
+    :'road_marking_opposite_colour'::text,
+    'vehicle'::text,
+    c.layer,
+    part.geom::geometry(LineString)
+FROM centre c
+CROSS JOIN LATERAL ST_Dump(
+    ST_CollectionExtract(ST_Intersection(c.geom, c.area_geom), 2)
+) AS part
+WHERE ST_Length(part.geom) > metres(3.0);
 
 
 -- Cleanup temporary tables

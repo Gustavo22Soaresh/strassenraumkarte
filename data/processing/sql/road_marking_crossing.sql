@@ -570,6 +570,26 @@ CREATE INDEX crossing_way_only_centerlines_geom_idx
 
 
 ----------------------------------------------------------------------
+-- §4a) Zebra width: only a width mapped on the crossing way itself counts. The default width
+--      of the path (2 m) is not the width of the marking.
+----------------------------------------------------------------------
+
+UPDATE crossing_node_centerlines l
+SET width = COALESCE(
+    (SELECT MAX(h.width_mapped) FROM highway h
+     WHERE h.type = 'path' AND h.class = 'crossing'
+       AND h.geom && l.anchor_geom AND ST_Intersects(h.geom, l.anchor_geom)),
+    :'crossing_default_width_zebra'::double precision)
+WHERE l.eff_crossing = 'zebra' OR l.eff_crossing_ref LIKE 'zebra%' OR l.eff_crossing_markings LIKE 'zebra%';
+
+UPDATE crossing_way_only_centerlines l
+SET width = COALESCE(
+    (SELECT MAX(h.width_mapped) FROM highway h WHERE h.osm_id = l.osm_id AND h.osm_type = l.osm_type),
+    :'crossing_default_width_zebra'::double precision)
+WHERE l.eff_crossing = 'zebra' OR l.eff_crossing_ref LIKE 'zebra%' OR l.eff_crossing_markings LIKE 'zebra%';
+
+
+----------------------------------------------------------------------
 -- §4b) Merge connected crossing path centerlines (before extend)
 ----------------------------------------------------------------------
 

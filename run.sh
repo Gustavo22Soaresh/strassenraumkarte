@@ -499,7 +499,7 @@ if [[ -n "$IMAGE" ]]; then
   if [[ ${#ignored[@]} -gt 0 ]]; then
     log INFO "Ignoring with --image: ${ignored[*]}"
   fi
-  EXPORT_ARGS=(--bbox "$BBOX" --size "$IMAGE")
+  EXPORT_ARGS=("--bbox=$BBOX" --size "$IMAGE")
   [[ -n "$IMAGE_DPI" ]] && EXPORT_ARGS+=(--dpi "$IMAGE_DPI")
   [[ -n "$IMAGE_NAME" ]] && EXPORT_ARGS+=(--name "$IMAGE_NAME")
   [[ -n "$PROJECT" ]] && EXPORT_ARGS+=(--project "$PROJECT")

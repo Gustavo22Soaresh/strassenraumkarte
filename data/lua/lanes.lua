@@ -379,7 +379,7 @@ local function get_lanes(object)
     -- ...or use lane count defaults, considering lane markings, oneway and highway class
     local lane_markings = object.tags.lane_markings
     -- assume lane markings on mayor roads
-    if lane_markings ~= 'no' and is_in(object.tags.highway, {'motorway', 'trunk', 'primary', 'secondary'}) then
+    if lane_markings ~= 'no' and is_in(object.tags.highway, {'motorway', 'trunk', 'primary', 'secondary', 'tertiary'}) then
         lane_markings = 'yes'
     end
     -- make sure lane_markings is either yes or no

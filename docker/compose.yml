@@ -1,0 +1,50 @@
+# Database + tools + preview. The QGIS project expects PostgreSQL at
+# localhost:5433, so all services share the network of "db".
+name: strassenraumkarte
+services:
+  db:
+    build:
+      context: .
+      dockerfile: db.Dockerfile
+    command: postgres -p 5433 -c shared_buffers=512MB -c work_mem=64MB -c maintenance_work_mem=256MB -c max_wal_size=4GB
+    environment:
+      # No password: the database port is not published to the host.
+      POSTGRES_HOST_AUTH_METHOD: trust
+    shm_size: 512mb
+    volumes:
+      - pgdata:/var/lib/postgresql/data
+    ports:
+      - "127.0.0.1:8000:8001" # preview, reachable from this computer only
+    healthcheck:
+      test: ["CMD", "pg_isready", "-h", "localhost", "-p", "5433", "-U", "postgres"]
+      interval: 3s
+      retries: 40
+  tools:
+    build: .
+    network_mode: "service:db"
+    depends_on:
+      db: { condition: service_healthy }
+    volumes:
+      - ..:/work
+      # OSM extracts in a Docker volume: reading large files from a Windows
+      # folder can fail with "Read failed: Cannot allocate memory".
+      - osmdata:/work/data/osm
+      # The style (many small textures) is copied into a volume at start: QGIS
+      # reads it several times faster than from a Windows folder. After changing
+      # style/, run "docker compose restart tools".
+      - ../style:/mnt/style:ro
+      - style:/work/style
+    # The preview only accepts local clients; socat forwards the published port to it.
+    command: bash -c "cp -a /mnt/style/. /work/style/ && { socat TCP-LISTEN:8001,fork,reuseaddr TCP:127.0.0.1:8000 & } && exec python3 render/preview_server.py"
+  # Vector map (vector/web): static files, http://127.0.0.1:8080
+  web:
+    image: nginx:1.29-alpine
+    ports:
+      - "127.0.0.1:8080:80"
+    volumes:
+      - ../vector/web:/usr/share/nginx/html:ro
+      - ./nginx.conf:/etc/nginx/conf.d/default.conf:ro
+volumes:
+  pgdata:
+  osmdata:
+  style:

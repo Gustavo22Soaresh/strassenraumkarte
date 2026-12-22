@@ -359,7 +359,7 @@ def update_area(area: dict, args, checks: dict) -> int:
             [
                 sys.executable, str(UPDATE_DIR / "tile_list.py"),
                 "--changes", str(run_dir / "changes.geojson"),
-                "--bbox", area["bbox"], "--zmin", str(area["zmin"]), "--zmax", str(area["zmax"]),
+                f"--bbox={area['bbox']}", "--zmin", str(area["zmin"]), "--zmax", str(area["zmax"]),
                 "--buffer-m", str(area.get("buffer_m", 15)), "--buffer-px", str(area.get("buffer_px", 32)),
                 "--out", str(run_dir / "tiles.txt"),
                 "--summary", str(run_dir / "summary.json"),

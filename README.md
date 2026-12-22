@@ -19,6 +19,55 @@ Note: This repository is a new, modernised version based on an osm2pgsql / SQL /
   </tr>
 </table>
 
+## Este fork: Sudoeste/Octogonal, Brasília
+
+Fork de [osmberlin/strassenraumkarte](https://github.com/osmberlin/strassenraumkarte) para gerar o mapa do Sudoeste/Octogonal (DF). Só o Docker é necessário; os requisitos abaixo já estão nas imagens de `docker/`.
+
+```bash
+# subir banco, ferramentas e preview (http://127.0.0.1:8000/preview.html)
+docker compose -f docker/compose.yml up -d --build
+docker compose -f docker/compose.yml exec tools ./run.sh --setup-db
+
+# baixar os dados, processar e desenhar o Sudoeste
+docker compose -f docker/compose.yml exec tools ./run.sh --refresh --jobs 3 \
+  --bbox -47.9485,-15.8111,-47.9084,-15.7801 \
+  --data https://download.geofabrik.de/south-america/brazil/centro-oeste-latest.osm.pbf
+```
+
+### Mapa vetorial
+
+O mesmo banco também gera um mapa em vector tiles: um único arquivo PMTiles (~7 MB) aberto por uma página MapLibre, com zoom contínuo, clique nos elementos, camadas e prédios em 3D.
+
+```bash
+# processar sem desenhar as imagens e exportar os tiles (cerca de 2 min)
+docker compose -f docker/compose.yml exec tools ./run.sh --skip-render --refresh \
+  --bbox -47.9485,-15.8111,-47.9084,-15.7801 \
+  --data data/osm/centro-oeste-latest.osm.pbf
+docker compose -f docker/compose.yml exec tools bash vector/export_tiles.sh
+# abrir http://127.0.0.1:8080
+```
+
+O estilo fica em `vector/web/style.js`. Para publicar, basta copiar `vector/web/` para um servidor de arquivos estáticos que aceite HTTP Range. As texturas de piso vêm de `style/textures` (`vector/make_textures.py` gera as versões leves); estacionamentos, escolas, parquinhos e obras usam hachuras, definidas em `vector/web/textures.js`. Em relação às imagens, faltam o alinhamento da textura com a rua, as sombras suaves, as marcações das quadras esportivas e parte do mobiliário urbano.
+
+Diferenças em relação ao original:
+
+- mapa vetorial (`vector/`);
+- ambiente Docker (`docker/`) e preset do Sudoeste no preview;
+- `area:highway=junction` é desenhado como cruzamento e ilhas com `surface=grass` aparecem gramadas;
+- faixas pintadas também nas vias terciárias (o original vai até as secundárias); `lane_markings=no` no OSM desliga;
+- linha entre sentidos opostos em amarelo (`road_marking_opposite_colour` em `params.sql`), também entre duas mãos únicas opostas dentro da mesma `area:highway`;
+- rotatórias (`junction=roundabout`) valem como mão única e têm as faixas desenhadas no anel e nas aproximações;
+- a área das vias segue o meio-fio (`barrier=kerb`) onde ele existe dos dois lados (`data/processing/sql/highway_area_kerb.sql`);
+  áreas mapeadas como `area:highway` têm prioridade e, sem meio-fio, vale a largura calculada pelas faixas.
+  Os limites ficam em `params.sql` (`kerb_*`), `KERB_AREAS=false` desliga o passo e a tabela `kerb_check` lista vãos e trechos a revisar no OSM;
+- travessias pintadas (`crossing=uncontrolled`, `marked`, `zebra` ou `crossing:markings=yes`) saem como zebra, e não como as duas linhas tracejadas do padrão alemão, com 4 m de largura quando a travessia não tem `width`, e zebras repetidas ou sobrepostas são removidas;
+- travessias pintadas em ciclovia saem como faixa vermelha com quadrados brancos nas bordas; uma travessia de pedestre sem detalhes a até 10 m delas sai como zebra;
+- rotatórias com faixas pintadas ganham zebrado amarelo no asfalto livre entre a entrada e a saída de cada braço (calculado, não vem do OSM);
+- símbolo brasileiro de parada de ônibus no lugar da placa alemã;
+- correções para longitudes negativas (`--image`, atualização de tiles), para áreas pequenas (junção de cruzamentos) e parada com erro se o recorte dos dados falhar.
+
+Os carros estacionados não aparecem: dependem de linhas de vagas, que ainda não existem para Brasília.
+
 ## Requirements
 
 The following tools are required to run the data pipeline and tile rendering (package names may vary by distribution):

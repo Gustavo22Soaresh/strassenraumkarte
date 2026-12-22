@@ -87,6 +87,10 @@
 
 \set road_marking_default_colour   'white'
 \set road_marking_temporary_colour 'yellow'
+-- divider between opposite directions (Brazil: yellow; 'white' for the original look)
+\set road_marking_opposite_colour '#f5c400'
+-- largest distance (m) between the inner lanes of two opposite one-way roads on one mapped area
+\set opposite_oneway_max_distance 8
 
 \set road_markings_dissolve_snap_tolerance 0.5
 
@@ -205,6 +209,23 @@
 \set crossing_stripe_spacing 1.0
 \set crossing_stripe_width 0.5
 \set crossing_stripe_length_extra 1.0
+
+-- road_marking_crossing_kind.sql / road_marking_crossing_cycleway.sql (metres)
+-- red band width, side of the white squares (gap is the same), and how close an untagged
+-- footway crossing must be to a painted cycle crossing to be drawn as a zebra
+\set cycle_crossing_min_width 2.5
+\set cycle_crossing_square 0.45
+\set cycle_crossing_zebra_distance 10
+
+-- road_marking_roundabout_hatch.sql (metres, m2): yellow hatching between entry and exit
+\set roundabout_hatch_max_length 45
+\set roundabout_hatch_min_reach 7
+\set roundabout_hatch_lane_gap 0.15
+\set roundabout_hatch_min_width 0.8
+\set roundabout_hatch_min_area 4
+\set roundabout_hatch_line 0.15
+\set roundabout_hatch_stripe 0.4
+\set roundabout_hatch_space 1.2
 
 
 -- road_marking_buffer_marking.sql
@@ -677,3 +698,18 @@
 -- is measured (must exceed sign size * wide_factor so that wide areas are
 -- recognised as wide)
 \set bus_stop_sign_local_radius_m 8
+
+-- highway_area_kerb.sql: road areas from mapped kerbs (all values in metres)
+\set kerb_station_step 2
+\set kerb_min_side 0.7
+\set kerb_min_width 2.4
+-- how much farther than the lane-based width a kerb may be: per side / in total
+\set kerb_max_extra_side 6
+\set kerb_max_extra_width 7
+-- openings (side streets, driveways) bridged between two kerbs / at the end of a road
+\set kerb_max_opening 25
+\set kerb_max_opening_step 2
+\set kerb_max_end 15
+-- paved leftovers next to those roads that are filled: gap width / area in m2
+\set kerb_fill_width 5
+\set kerb_fill_max_area 120

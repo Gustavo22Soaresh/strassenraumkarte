@@ -1,6 +1,12 @@
 {
   "presets": [
     {
+      "id": "sudoeste-brasilia",
+      "label": "Sudoeste/Octogonal (Brasília)",
+      "bbox": "-47.9485,-15.8111,-47.9084,-15.7801",
+      "data": "https://download.geofabrik.de/south-america/brazil/centro-oeste-latest.osm.pbf"
+    },
+    {
       "id": "neukoelln",
       "label": "Neukölln",
       "bbox": "13.3924,52.4543,13.4859,52.5009",

@@ -182,7 +182,10 @@ if ! [ "$DATA_SOURCE" = "false" ]; then
   if ! [ "$DATA_EXTRACT" = "false" ]; then
     echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO] Create osm data extract..."
     EXTRACT_FILE="$OSM_DATA_DIR/extract_$OSM_FILENAME"
-    osmium extract -b $DATA_EXTRACT $OSM_FILE -o $EXTRACT_FILE -O -s smart
+    if ! osmium extract -b $DATA_EXTRACT $OSM_FILE -o $EXTRACT_FILE -O -s smart; then
+      echo "$(date +'%Y-%m-%d %H:%M:%S')  [ERROR] osmium extract failed. Aborting script." >&2
+      exit 1
+    fi
     IMPORT_FILE=$EXTRACT_FILE
   else
     IMPORT_FILE=$OSM_FILE
@@ -374,6 +377,12 @@ else
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Merge centerline areas at junctions..."
   run_sql "processing/sql/highway_area_centerline_junctions.sql"
 
+  # * | 00:15 | Dependency: highway_areas from highway_area_centerline_junctions.sql; highway, barrier_way
+  if [ "${KERB_AREAS:-true}" != "false" ]; then
+    echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Reshape road areas to mapped kerbs (KERB_AREAS=false to skip)..."
+    run_sql "processing/sql/highway_area_kerb.sql"
+  fi
+
   # * | 00:15 | Dependency: highway_areas from highway_area_centerline_junctions.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Merge centerline areas into highway_area..."
   run_sql "processing/sql/highway_area_merge.sql"
@@ -465,11 +474,24 @@ else
 
   # * | 00:45 | Dependency: highway_area from highway_area_merge.sql; highway from highway_preparation.sql
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Crossing road markings..."
+  run_sql "processing/sql/road_marking_crossing_kind.sql"
   run_sql "processing/sql/road_marking_crossing.sql"
 
   # * | 00:03 | Dependency: highway_area from highway_area_merge.sql; crossing_marking_lines_clipped from road_marking_crossing.sql; lanes, highway
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Buffer marking road markings..."
   run_sql "processing/sql/road_marking_buffer_marking.sql"
+
+  # * | 00:00 | Dependency: road_marking_polygon zebra_stripe from road_marking_crossing.sql / road_marking_buffer_marking.sql
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Remove overlapping zebra crossings..."
+  run_sql "processing/sql/road_marking_crossing_overlap.sql"
+
+  # * | 00:00 | Dependency: cycle_crossing from road_marking_crossing_kind.sql; highway_area; highway
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Red cycle crossings..."
+  run_sql "processing/sql/road_marking_crossing_cycleway.sql"
+
+  # * | 00:01 | Dependency: lanes; highway_area; road_marking_polygon of the crossings
+  echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Yellow hatching at roundabouts..."
+  run_sql "processing/sql/road_marking_roundabout_hatch.sql"
 
   # + | 00:17 | Dependency: highway from highway_preparation.sql; highway_area from highway_area_merge.sql; lanes.turn
   echo "$(date +'%Y-%m-%d %H:%M:%S')  [INFO]    - Create one-way street lines..."

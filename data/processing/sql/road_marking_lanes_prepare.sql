@@ -106,6 +106,44 @@ SELECT
 FROM merged
 GROUP BY layer;
 
+-- Marked roundabouts: only the ring itself (incl. the island) clips the approaching
+-- lanes, so that their lane lines reach the ring; the rest of the junction does not.
+DROP TABLE IF EXISTS _roundabout_discs;
+CREATE TEMP TABLE _roundabout_discs AS
+WITH rings AS (
+    SELECT h.layer, (ST_Dump(ST_Union(ST_Buffer(h.geom, metres(h.width / 2.0))))).geom AS geom
+    FROM highway h
+    WHERE h.osm_id IN (SELECT osm_id FROM lanes WHERE "lane_markings:junction" = 'roundabout')
+    GROUP BY h.layer
+)
+SELECT
+    r.layer,
+    ST_MakePolygon(ST_ExteriorRing(r.geom)) AS geom,
+    ST_Union(
+        ST_Buffer(ST_MakePolygon(ST_ExteriorRing(r.geom)), metres(15.0)),
+        COALESCE((
+            SELECT ST_Union(ha.geom)
+            FROM highway_area ha
+            WHERE ha.role = 'junction'
+              AND ha.layer IS NOT DISTINCT FROM r.layer
+              AND ST_Intersects(ha.geom, r.geom)
+        ), ST_MakePolygon(ST_ExteriorRing(r.geom)))
+    ) AS approach_geom
+FROM rings r;
+
+UPDATE highway_junctions_clipping_areas c
+SET geom = ST_Difference(c.geom, (
+    SELECT ST_Union(d.approach_geom) FROM _roundabout_discs d
+    WHERE d.layer IS NOT DISTINCT FROM c.layer AND ST_Intersects(d.approach_geom, c.geom)
+))
+WHERE EXISTS (
+    SELECT 1 FROM _roundabout_discs d
+    WHERE d.layer IS NOT DISTINCT FROM c.layer AND ST_Intersects(d.approach_geom, c.geom)
+);
+DELETE FROM highway_junctions_clipping_areas WHERE ST_IsEmpty(geom);
+INSERT INTO highway_junctions_clipping_areas (layer, geom)
+SELECT layer, geom FROM _roundabout_discs;
+
 -- create spatial index
 DROP INDEX IF EXISTS highway_junctions_clipping_areas_geom_idx;
 CREATE INDEX highway_junctions_clipping_areas_geom_idx ON highway_junctions_clipping_areas USING GIST (geom);
@@ -402,7 +440,7 @@ lanes_with_clipping AS (
       ON lrt.geom && clipping.geom  -- bbox filter (spatial index)
      AND ST_Intersects(lrt.geom, clipping.geom)
      AND lrt.layer IS NOT DISTINCT FROM clipping.layer
-     AND lanes."lane_markings:junction" IS DISTINCT FROM 'yes'
+     AND COALESCE(lanes."lane_markings:junction", 'no') NOT IN ('yes', 'roundabout')
     GROUP BY
         lrt.osm_id, lrt.highway, lrt.name, lrt.lane_index,
         lrt.type, lrt.class, lrt.direction, lrt.width,
@@ -552,7 +590,7 @@ lanes_with_clipping AS (
       ON lc.geom && extra.geom
      AND ST_Intersects(lc.geom, extra.geom)
      AND lc.layer IS NOT DISTINCT FROM extra.layer
-     AND l."lane_markings:junction" IS DISTINCT FROM 'yes'
+     AND COALESCE(l."lane_markings:junction", 'no') NOT IN ('yes', 'roundabout')
     GROUP BY
         lc.osm_id, lc.highway, lc.name, lc.lane_index,
         lc.type, lc.class, lc.direction, lc.width,
